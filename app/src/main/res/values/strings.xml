@@ -1,0 +1,8 @@
+<resources>
+    <string name="start_check">Start sensor check</string>
+    <string name="stop_check">Stop check</string>
+    <string name="waiting">Waiting for a proximity reading…</string>
+    <string name="ended">Check ended. Review the saved report below.</string>
+    <string name="overlay_on">Shield enabled · Manage access</string>
+    <string name="overlay_off">Allow floating shield</string>
+</resources>
