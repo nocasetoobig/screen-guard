@@ -49,6 +49,8 @@ class ReportTest {
             assertEquals("Interrupted", Reports.outcome(file))
             log.finish(10_000_000L, "check")
             file.appendText(out.toString())
+            assertEquals("No complete sleep → wake · No complete display cycle · No proximity data", Reports.outcome(file))
+            file.writeText(out.toString().replace("end_check", "end_notification_removed"))
             assertEquals("No proximity readings", Reports.outcome(file))
         } finally {
             file.delete()

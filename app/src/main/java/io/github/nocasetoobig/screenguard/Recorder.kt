@@ -1,6 +1,12 @@
 package io.github.nocasetoobig.screenguard
 
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PowerManager
+import java.util.concurrent.Executor
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -29,6 +35,28 @@ internal class Recorder(
     private val kind: String,
     private val onProximity: ((Boolean) -> Unit)? = null
 ) : SensorEventListener, DisplayManager.DisplayListener {
+    private val app = context.applicationContext
+    private val power = context.getSystemService(PowerManager::class.java)!!
+    private var listening = false
+    private val powerEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val event = when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> "sleep"
+                Intent.ACTION_SCREEN_ON -> "wake"
+                else -> return
+            }
+            snapshot(event)
+            scheduleFollowUp()
+        }
+    }
+
+    private val followUp = Runnable { snapshot("followup") }
+
+    private fun scheduleFollowUp() {
+        worker.removeCallbacks(followUp)
+        worker.postDelayed(followUp, 350)
+    }
+
     private val indicator = Indicator(context)
     private val sensors = context.getSystemService(SensorManager::class.java)!!
     private val displays = context.getSystemService(DisplayManager::class.java)!!
@@ -55,8 +83,22 @@ internal class Recorder(
                 stream = output
                 report = Report(output, origin)
                 Reports.prune(folder)
-                displays.registerDisplayListener(this, worker)
-                onDisplayChanged(Display.DEFAULT_DISPLAY)
+                val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+                    addAction(Intent.ACTION_SCREEN_ON)
+                }
+                val flags = if (Build.VERSION.SDK_INT >= 33) Context.RECEIVER_NOT_EXPORTED else 0
+                app.registerReceiver(powerEvents, filter, null, worker, flags)
+                listening = true
+                if (Build.VERSION.SDK_INT >= 36) {
+                    displays.registerDisplayListener(
+                        Executor { worker.post(it) },
+                        DisplayManager.EVENT_TYPE_DISPLAY_STATE or DisplayManager.EVENT_TYPE_DISPLAY_CHANGED,
+                        this
+                    )
+                } else {
+                    displays.registerDisplayListener(this, worker)
+                }
+                snapshot("initial")
                 register(Sensor.TYPE_PROXIMITY, "proximity", SensorManager.SENSOR_DELAY_NORMAL)
                 register(Sensor.TYPE_ACCELEROMETER, "accel", 100_000)
                 register(Sensor.TYPE_GYROSCOPE, "gyro", 100_000)
@@ -86,6 +128,8 @@ internal class Recorder(
                     val max = event.sensor.maximumRange
                     if (log.proximity(t, cm, max)) {
                         val near = cm < max && cm < 5f
+                        snapshot(if (near) "near" else "far")
+                        scheduleFollowUp()
                         main.post {
                             indicator.sample(near)
                             onProximity?.invoke(near)
@@ -104,8 +148,13 @@ internal class Recorder(
     }
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId != Display.DEFAULT_DISPLAY) return
-        val state = when (displays.getDisplay(displayId)?.state) {
+        if (displayId == Display.DEFAULT_DISPLAY) snapshot("callback")
+    }
+
+    private fun snapshot(source: String) {
+        if (closed) return
+        val time = elapsedRealtimeNanos()
+        val state = when (displays.getDisplay(Display.DEFAULT_DISPLAY)?.state) {
             Display.STATE_ON -> "on"
             Display.STATE_OFF -> "off"
             Display.STATE_DOZE -> "doze"
@@ -115,7 +164,7 @@ internal class Recorder(
             else -> "unknown"
         }
         try {
-            report?.screen(elapsedRealtimeNanos(), state)
+            report?.snapshot(time, source, state, power.isInteractive)
         } catch (_: IOException) {
             close("storage_error")
         }
@@ -129,6 +178,8 @@ internal class Recorder(
     private fun close(reason: String) {
         if (closed) return
         closed = true
+        worker.removeCallbacks(followUp)
+        if (listening) app.unregisterReceiver(powerEvents)
         sensors.unregisterListener(this)
         displays.unregisterDisplayListener(this)
         var failed = reason == "storage_error" || reason == "sensor_access"

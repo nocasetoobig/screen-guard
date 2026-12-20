@@ -1,8 +1,16 @@
 <resources>
-    <string name="start_check">Start sensor check</string>
+    <string name="start_check">Start check</string>
     <string name="stop_check">Stop check</string>
-    <string name="waiting">Waiting for a proximity reading…</string>
-    <string name="ended">Check ended. Review the saved report below.</string>
-    <string name="overlay_on">Shield enabled · Manage access</string>
-    <string name="overlay_off">Allow floating shield</string>
+    <string name="waiting">Waiting for the proximity sensor…</string>
+    <string name="ended">Check complete. See the latest report.</string>
+    <string name="check_tip">Cover the sensor, then uncover it. Switch the screen off and back on to test wake detection.</string>
+    <string name="access">Notification access</string>
+    <string name="overlay">Floating shield</string>
+    <string name="about">About Screen Guard</string>
+    <string name="privacy">Screen Guard 0.1.2 monitors Google Voice calls for display and sensor changes. This diagnostic version does not block touches or record audio.\n\nAndroid grants broad notification access. Screen Guard ignores other apps and never saves names, numbers or notification text. Only the eight latest reports are kept on this device.\n\nThe optional shield appears during calls and checks. Blue means waiting, green means a proximity reading arrived and orange means no reading after five seconds. Dark green means near. Light green means far.</string>
+    <string name="empty">No reports yet</string>
+    <string name="empty_hint">Call and sensor reports will appear here.</string>
+    <string name="delete_reports">Delete saved reports</string>
+    <string name="export">Export CSV</string>
+    <string name="seconds">%1$d s left</string>
 </resources>

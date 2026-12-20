@@ -1,6 +1,7 @@
 package io.github.nocasetoobig.screenguard
 
 import android.app.Notification
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Looper
@@ -68,6 +69,10 @@ class ListenerTest {
             service.onNotificationPosted(call)
             assertTrue(Status.capturing)
             waitUntil { sensors.listeners.isNotEmpty() }
+            service.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            ui.idle()
+            service.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+            ui.idle()
             service.onNotificationRemoved(call)
             ui.idleFor(Duration.ofSeconds(1))
             service.onNotificationPosted(call)
@@ -79,6 +84,9 @@ class ListenerTest {
             waitUntil { Status.writing.isEmpty() && sensors.listeners.isEmpty() }
             val csv = Reports.files(folder).single().readText()
             assertTrue(csv.contains("end_notification_removed"))
+            assertTrue(csv.contains("device_sleep"))
+            assertTrue(csv.contains("device_wake"))
+            assertTrue(csv.contains("summary_sleep_wake"))
             assertFalse(csv.contains("private text"))
             assertFalse(csv.contains(call.key))
         } finally {

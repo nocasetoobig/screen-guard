@@ -21,6 +21,11 @@ internal object Reports {
                 when {
                     ",end_" !in tail -> "Interrupted"
                     ",end_storage_error" in tail || ",end_sensor_access" in tail -> "Capture failed"
+                    ",end_check" in tail -> listOf(
+                        if (",summary_sleep_wake" in tail) "Sleep → wake detected" else "No complete sleep → wake",
+                        if (",summary_dark_on" in tail) "Display returned to on" else "No complete display cycle",
+                        if (",no_proximity_samples" in tail) "No proximity data" else "Proximity received"
+                    ).joinToString(" · ")
                     ",no_proximity_samples" in tail -> "No proximity readings"
                     ",no_accel_samples" in tail || ",no_gyro_samples" in tail -> "Some motion data missing"
                     ",end_time_limit" in tail -> "Time limit reached"
@@ -43,6 +48,10 @@ internal class Report(private val out: Writer, private val origin: Long) {
     private val last = mutableMapOf<String, Long>()
     private var display = ""
     private var near: Boolean? = null
+    private var sawSleep = false
+    private var sawWakeAfterSleep = false
+    private var sawDark = false
+    private var sawOnAfterDark = false
     private var rows = 0
     var limited = false
         private set
@@ -60,6 +69,23 @@ internal class Report(private val out: Writer, private val origin: Long) {
     }
 
     fun note(time: Long, event: String) = write(time, event)
+
+    // The device may remain interactive with the panel off during a voice call.
+    // Log the broadcast itself even if Android has already changed state again.
+    fun snapshot(time: Long, source: String, state: String, interactive: Boolean) {
+        if (source == "sleep" || source == "wake") {
+            if (source == "sleep") sawSleep = true
+            if (source == "wake" && sawSleep) sawWakeAfterSleep = true
+            write(time, "device_$source")
+        }
+        if (state == "off" || state.startsWith("doze")) sawDark = true
+        if (state == "on" && sawDark) sawOnAfterDark = true
+        if (source != "callback" || state != display) {
+            val mode = if (interactive) "interactive" else "noninteractive"
+            write(time, "sample_${source}_${state}_$mode")
+        }
+        screen(time, state)
+    }
 
     fun screen(time: Long, state: String) {
         if (state == display) return
@@ -95,6 +121,8 @@ internal class Report(private val out: Writer, private val origin: Long) {
         for (sensor in listOf("accel", "gyro")) {
             if (sensor !in last) write(time, "no_${sensor}_samples")
         }
+        if (sawWakeAfterSleep) write(time, "summary_sleep_wake")
+        if (sawOnAfterDark) write(time, "summary_dark_on")
         write(time, "end_$reason")
         out.flush()
     }

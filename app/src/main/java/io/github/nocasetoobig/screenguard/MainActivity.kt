@@ -5,136 +5,103 @@ import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
-import android.net.Uri
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowInsets
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import java.io.File
-import java.text.DateFormat
-import java.util.Date
 
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val folder by lazy { File(noBackupFilesDir, "reports") }
+    private val listener by lazy { ComponentName(this, VoiceListener::class.java) }
     private var check: Recorder? = null
     private var pending: String? = null
-    private val finishCheck = Runnable { stopCheck() }
-    private lateinit var status: TextView
-    private lateinit var access: Button
-    private lateinit var reading: TextView
-    private lateinit var test: Button
-    private lateinit var overlayButton: Button
-    private lateinit var reports: LinearLayout
-    private val ink = Color.rgb(19, 40, 54)
-    private val green = Color.rgb(0, 99, 88)
-    private val muted = Color.rgb(68, 87, 100)
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-
-    private fun LinearLayout.panel(): LinearLayout = LinearLayout(this@MainActivity).also {
-        it.orientation = LinearLayout.VERTICAL
-        it.setPadding(dp(18), dp(14), dp(18), dp(14))
-        it.background = GradientDrawable().apply {
-            setColor(Color.WHITE)
-            cornerRadius = dp(18).toFloat()
+    private var deadline = 0L
+    private lateinit var home: HomeView
+    private lateinit var reading: String
+    private val tick = object : Runnable {
+        override fun run() {
+            if (check == null) return
+            val left = deadline - SystemClock.elapsedRealtime()
+            if (left <= 0) {
+                stopCheck()
+                return
+            }
+            home.seconds(((left + 999) / 1000).toInt())
+            main.postDelayed(this, minOf(1000L, left))
         }
-        addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
     }
-
-    private fun LinearLayout.label(
-        value: String, size: Int = 15, color: Int = muted, bold: Boolean = false
-    ) = TextView(this@MainActivity).also {
-        it.text = value
-        it.textSize = size.toFloat()
-        it.setTextColor(color)
-        it.setPadding(0, dp(4), 0, dp(4))
-        if (bold) it.setTypeface(null, Typeface.BOLD)
-        addView(it)
-    }
-
-    private fun LinearLayout.action(value: String, click: () -> Unit) =
-        Button(this@MainActivity).also {
-            it.text = value
-            it.isAllCaps = false
-            it.setTextColor(Color.WHITE)
-            it.backgroundTintList = android.content.res.ColorStateList.valueOf(green)
-            it.setOnClickListener { click() }
-            addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pending = savedInstanceState?.getString("pending")
-        val scroll = ScrollView(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
-        }
-        scroll.addView(column)
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            if (android.os.Build.VERSION.SDK_INT < 35) {
+        reading = getString(R.string.check_tip)
+        home = HomeView(this, info = {
+            AlertDialog.Builder(this).setTitle(R.string.about).setMessage(R.string.privacy)
+                .setPositiveButton(android.R.string.ok, null).show()
+        }, notifications = ::notificationSettings, overlays = {
+            openSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }, runCheck = {
+            if (check == null) startCheck() else stopCheck()
+        }, export = ::export, delete = ::confirmDelete)
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (Build.VERSION.SDK_INT < 35) {
                 @Suppress("DEPRECATION")
                 window.setDecorFitsSystemWindows(false)
             }
-            scroll.setOnApplyWindowInsetsListener { view, insets ->
+            home.setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
             }
         }
-        with(column) {
-            label("Screen Guard", 30, ink, true).apply {
-                val logo = getDrawable(R.drawable.voice_guard)!!
-                logo.setBounds(0, 0, dp(45), dp(45))
-                setCompoundDrawablesRelative(logo, null, null, null)
-                compoundDrawablePadding = dp(8)
-            }
-            label("Google Voice diagnostics  ·  0.1.1", 16, green)
-            with(panel()) {
-                status = label("", 21, ink, true)
-                label("Android grants broad notification access. Screen Guard checks Google Voice call indicators and saves only device readings and timing. It does not block touches.")
-                access = action("Notification access") {
-                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                }
-            }
-            with(panel()) {
-                label("Floating shield", 19, ink, true)
-                label("Optional. Appears over apps during a call or sensor check. Blue means waiting, green means proximity data received, and orange means no reading after 5 seconds.")
-                overlayButton = action("Allow floating shield") {
-                    try {
-                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                    } catch (_: ActivityNotFoundException) {
-                        message("This device does not offer a display over other apps setting.")
-                    }
-                }
-            }
-            with(panel()) {
-                label("Sensor check", 19, ink, true)
-                reading = label("Cover and uncover the top of the phone during a 15-second check. Stay on this screen.")
-                test = action(getString(R.string.start_check)) {
-                    if (check == null) startCheck() else stopCheck()
-                }
-            }
-            reports = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            addView(reports)
+        setContentView(home)
+    }
+
+    private fun granted() = getSystemService(NotificationManager::class.java)!!
+        .isNotificationListenerAccessGranted(listener)
+
+    private fun openSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            message("This setting is unavailable on this device.")
         }
-        setContentView(scroll)
+    }
+
+    private fun notificationSettings() {
+        fun showSettings() {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener.flattenToString())
+                try {
+                    startActivity(detail)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Some devices provide only the list of notification listeners.
+                }
+            }
+            openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        if (granted()) return showSettings()
+        AlertDialog.Builder(this).setTitle(R.string.access)
+            .setMessage("Android allows access to notifications from all apps. Screen Guard checks only Google Voice for calls. It never saves notification text, names or phone numbers.")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Open settings") { _, _ -> showSettings() }.show()
     }
 
     override fun onResume() {
         super.onResume()
         Status.changed = ::refresh
+        main.removeCallbacks(tick)
+        tick.run()
         refresh()
     }
 
@@ -143,72 +110,51 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    override fun onStop() {
-        stopCheck()
-        super.onStop()
+    // Turning off the screen can stop the activity during a manual check.
+    override fun onDestroy() {
+        stopCheck(update = false)
+        super.onDestroy()
     }
 
     private fun startCheck() {
         if (Status.capturing) return
         Status.error = null
-        reading.text = getString(R.string.waiting)
-        test.text = getString(R.string.stop_check)
+        reading = getString(R.string.waiting)
         check = Recorder(this, "check") { near ->
-            if (check != null) reading.text = if (near) "Near  ·  Uncover the sensor" else "Far  ·  Cover the sensor"
+            if (check != null) {
+                reading = if (near) "Near  ·  Uncover the sensor" else "Far  ·  Cover the sensor"
+                home.proximity(reading)
+            }
         }.also { it.start() }
-        main.postDelayed(finishCheck, 15_000)
+        deadline = SystemClock.elapsedRealtime() + 15_000
+        refresh()
+        tick.run()
     }
 
-    private fun stopCheck() {
+    private fun stopCheck(update: Boolean = true) {
         val session = check ?: return
-        main.removeCallbacks(finishCheck)
+        main.removeCallbacks(tick)
         check = null
         session.stop("check")
-        test.text = getString(R.string.start_check)
-        reading.text = getString(R.string.ended)
+        reading = getString(R.string.ended)
+        if (update) refresh()
     }
 
     private fun refresh() {
-        val granted = getSystemService(NotificationManager::class.java)!!
-            .isNotificationListenerAccessGranted(ComponentName(this, VoiceListener::class.java))
-        if (Status.capturing) stopCheck()
-        test.isEnabled = !Status.capturing
-        status.text = Status.error ?: when {
-            !granted -> "Allow notification access"
-            !Status.connected -> "Waiting for Android to connect"
-            Status.capturing -> "Recording call diagnostics"
-            else -> "Ready for a Google Voice call"
-        }
-        overlayButton.text = if (Settings.canDrawOverlays(this)) {
-            getString(R.string.overlay_on)
-        } else getString(R.string.overlay_off)
-        access.text = if (granted) "Manage notification access" else "Open notification settings"
-        val files = Reports.files(folder).filterNot { it.name in Status.writing }
-        with(reports) {
-            removeAllViews()
-            with(panel()) {
-                label("Reports", 19, ink, true)
-                label(if (files.isEmpty()) "No saved reports yet." else "The eight most recent reports stay on this phone. Exports include timing and motion data.")
-                files.forEach { file ->
-                    val kind = if (file.name.startsWith("voice-")) "Google Voice" else "Sensor check"
-                    val date = file.nameWithoutExtension.substringAfter('-').toLongOrNull() ?: file.lastModified()
-                    val time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    label(kind, 16, ink, true)
-                    label(time.format(Date(date)) + "  ·  " + (file.length() + 1023) / 1024 + " KB")
-                    label(Reports.outcome(file), 14, green)
-                    action("Export CSV") { export(file) }
-                }
-                if (files.isNotEmpty()) action("Delete saved reports") {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setMessage("Delete these reports from Screen Guard? Exported copies will remain.")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ ->
-                            if (files.map { it.delete() }.any { !it }) message("Some files could not be deleted.")
-                            refresh()
-                        }.show()
-                }
-            }
-        }
+        if (Status.capturing || Status.error != null) stopCheck(update = false)
+        home.status(granted(), Status.connected, Status.capturing, Settings.canDrawOverlays(this), Status.error)
+        home.checkState(check != null, Status.capturing, Status.error ?: reading)
+        home.reports(Reports.files(folder).filterNot { it.name in Status.writing })
+    }
+
+    private fun confirmDelete(files: List<File>) {
+        AlertDialog.Builder(this)
+            .setMessage("Delete these reports from Screen Guard? Exported copies will remain.")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Delete") { _, _ ->
+                if (files.map { it.delete() }.any { !it }) message("Some files could not be deleted.")
+                refresh()
+            }.show()
     }
 
     private fun export(file: File) {
