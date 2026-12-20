@@ -100,7 +100,7 @@ class MainActivity : Activity() {
                 setCompoundDrawablesRelative(logo, null, null, null)
                 compoundDrawablePadding = dp(8)
             }
-            label("Google Voice diagnostics  ·  0.1.0", 16, green)
+            label("Google Voice diagnostics  ·  0.1.1", 16, green)
             with(panel()) {
                 status = label("", 21, ink, true)
                 label("Android grants broad notification access. Screen Guard checks Google Voice call indicators and saves only device readings and timing. It does not block touches.")

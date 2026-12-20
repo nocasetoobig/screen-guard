@@ -2,9 +2,9 @@
 
 Does your screen turn back on during a Google Voice call? If your cheek mutes the call, opens apps or changes the brightness, Screen Guard can help you check what the proximity sensor and display were doing at the time.
 
-**Version 0.1.0 is a diagnostic release for Android 10 and later.** It records sensor and display events. It does not block touches, change the call, record audio or control the screen. This is an independent project with no affiliation with Google.
+**Version 0.1.1 is a diagnostic release for Android 10 and later.** It records sensor and display events. It does not block touches, change the call, record audio or control the screen. This is an independent project with no affiliation with Google.
 
-[**Download Screen Guard 0.1.0 for Android**](https://raw.githubusercontent.com/nocasetoobig/screen-guard/main/downloads/Screen-Guard-0.1.0.apk) · [SHA-256 checksum](downloads/Screen-Guard-0.1.0.apk.sha256)
+[**Download Screen Guard 0.1.1 for Android**](https://raw.githubusercontent.com/nocasetoobig/screen-guard/main/downloads/Screen-Guard-0.1.1.apk) · [SHA-256 checksum](downloads/Screen-Guard-0.1.1.apk.sha256)
 
 This APK uses an Android Debug signing certificate for testing. Export any reports you want to keep before switching to a build signed with another key, as Android may require uninstalling this build first.
 
